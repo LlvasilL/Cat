@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lazy Cat — pure CSS animation</title>
+    <style>
+      /* ======================================================================
+         Лежащий кот — чистый CSS, без JS и библиотек.
+
+         ЕДИНИЦЫ: 1em == 1 px исходного видео (646 x 428). Весь рисунок
+         масштабируется через font-size у .scene, поэтому все размеры в em.
+
+         ЦИКЛ: --loop = 3850 ms (в видео второй проход начинается через 3.85 с
+         после первого). Проценты ключевых кадров = время / 3850.
+         Подсказка: в комментариях у каждого кадра указано время в ms.
+
+         ФАЗЫ ЦИКЛА (ms от начала цикла):
+           0    –  100  покой, глаза открыты
+           100  –  500  глаза сужаются, голова приседает (squash)
+           500  –  900  две щеки превращаются в ОДИН скруглённый прямоугольник,
+                         внутри «ездит» тёмная точка
+           900  – 1000  пауза
+           1000 – 1300  прямоугольник снова распадается на две щеки
+           1370 – 1830  ЗЕВОК: открывается тёмный рот, щёки поднимаются,
+                         задняя лапа качается (1400 – 2170)
+           1900 – 2370  рот закрывается обратно в точку
+           2430 – 2830  снова единый прямоугольник, голова приседает
+           2830 – 2940  пауза в приседе
+           2950 – 3190  ПРЫЖОК: резкое выпрямление (+2px), пик (+6px), возврат
+           3270 – 3340  моргание
+           3340 – 3850  покой
+         ====================================================================== */
+
+      :root {
+        --loop: 3850ms;           /* длительность цикла — меняйте здесь */
+        --bg: #44aaa3;
+        --cat: #5a59c7;
+        --dark: #2b2b8d;
+        --ink: #290035;
+        --white: #fefcfd;
+        --pink: #ff8f92;
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      html, body {
+        width: 100%; height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      body { display: grid; place-items: center; }
+
+      /* 1em = 1 px видео; сцена вписывается в окно без обрезки */
+      .scene {
+        position: relative;
+        flex: none;
+        width: 646em;
+        height: 428em;
+        font-size: calc(min(100vw, 100vh * 646 / 428) / 646);
+      }
+
+      .scene * {
+        position: absolute;
+        animation-duration: var(--loop);
+        animation-iteration-count: infinite;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+      }
+
+      /* ---------------- статичные части ---------------- */
+
+      /* Хвост */
+      .tail {
+        left: 90em; top: 343em; width: 93em; height: 48em;
+        border-radius: 24em;
+        background: var(--dark);
+        z-index: 3;
+        animation: none;
+      }
+
+      /* Горб/корпус: полукруг d=236 + прямоугольник до земли (y=391) */
+      .body {
+        left: 140em; top: 198em; width: 236em; height: 193em;
+        border-radius: 118em 118em 0 0;
+        background: var(--cat);
+        transform-origin: 50% 100%;
+        animation-name: body-squash;
+      }
+
+      /* Задние лапки (два белых «таблета») */
+      .foot { left: 235em; width: 48em; border-radius: 18em; background: var(--white); z-index: 3; animation: none; }
+      .foot.up { top: 319em; height: 37em; animation: foot-wiggle var(--loop) linear infinite both; }
+      .foot.low { top: 355em; height: 36em; }
+
+      /* ---------------- голова ---------------- */
+      .head {
+        left: 300em; bottom: 37em;
+        width: 234em; height: 131em;
+        border-radius: 0 999em 999em 0;
+        background: var(--cat);
+        isolation: isolate;
+        z-index: 2;
+        animation-name: head-squash;
+      }
+
+      /* Уши: прилегают к верху головы (заходят под неё на 2em) и едут вместе с ней */
+      .ear {
+        bottom: calc(100% - 2em);
+        width: 42em; height: 30em;
+        background: var(--dark);
+        clip-path: polygon(0% 100%, 0% 26.67%, 1.19% 16.67%, 5.48% 7.67%, 11.9% 1.67%, 19.05% 0%, 28.57% 0%, 36.9% 2.33%, 44.05% 8.33%, 97.62% 93.33%, 100% 100%);
+        z-index: -1;
+        animation: none;
+      }
+      .ear.l { left: 68em; }
+      .ear.r { left: 110em; }
+
+      /* Глаза-точки */
+      .eye {
+        width: 17em; border-radius: 50%;
+        background: var(--ink);
+        animation: eye-shape var(--loop) linear infinite both, eye-visible var(--loop) linear infinite both;
+      }
+      .eye.l { left: 100em; }
+      .eye.r { left: 124em; }
+
+      /* Закрытые глаза ^ ^ */
+      .arc {
+        width: 21em; height: 12em;
+        border: 3em solid var(--dark); border-bottom: 0;
+        border-radius: 12em 12em 0 0;
+        animation: arc-lift var(--loop) linear infinite both, arc-visible var(--loop) linear infinite both;
+      }
+      .arc.l { left: 98em; }
+      .arc.r { left: 122em; }
+
+      /* Морда: поднимается/опускается; внутри две щеки + нос */
+      .muzzle { left: 86em; top: 39em; width: 0; height: 0; z-index: 2; animation-name: muzzle-lift; }
+
+      .cheek {
+        top: 0; width: 47em; height: 46em; border-radius: 23em;
+        background: var(--white);
+      }
+      .cheek.l { left: 0; animation-name: cheek-left; }
+      .cheek.r { left: 47em; animation-name: cheek-right; }
+
+      .nose {
+        left: 32em; top: 0; width: 30em; height: 17em;
+        background: var(--pink);
+        clip-path: polygon(0 0, 100% 0, 100% 10%, 58% 90%, 50% 100%, 42% 90%, 0 10%);
+        z-index: 2;
+        animation-name: nose-morph;
+      }
+
+      /* Рот (зевок): за щеками, торчит вниз */
+      .mouth {
+        left: 86em; top: 56em;
+        width: 46em; height: 35em;
+        border-radius: 0 0 999em 999em;
+        background: var(--ink);
+        z-index: 1;
+        animation: mouth-open var(--loop) linear infinite both, mouth-visible var(--loop) linear infinite both;
+      }
+
+      /* Тёмная точка, «ездящая» по единому прямоугольнику */
+      .dot {
+        border-radius: 50%;
+        background: var(--ink);
+        z-index: 4;
+        animation: dot-move var(--loop) linear infinite both, dot-visible var(--loop) linear infinite both;
+      }
+
+      /* ======================= KEYFRAMES =======================
+         Каждая строка вида  «34.5% Ellipsis  и пометка ms» — кадр на указанной миллисекунде цикла.
+         Чтобы сместить событие — меняйте процент (ms / 3850 * 100).
+         ========================================================== */
+
+      /* d — «приседание» головы: высота 131em -> 119em, ширина растёт к носу.
+         Отрицательное d (131 -> 135/137em) = прыжок вверх на 3450–3700 ms видео. */
+      @keyframes head-squash {
+        0.0% { height: 131em; width: 234em; }  /* 0 ms */
+        2.597% { height: 131em; width: 234em; }  /* 100 ms */
+        4.416% { height: 130em; width: 234.58em; }  /* 170 ms */
+        5.974% { height: 129em; width: 235.16em; }  /* 230 ms */
+        7.792% { height: 127em; width: 236.32em; }  /* 300 ms */
+        9.61% { height: 127em; width: 236.32em; }  /* 370 ms */
+        12.987% { height: 123em; width: 238.64em; }  /* 500 ms */
+        16.364% { height: 121em; width: 239.8em; }  /* 630 ms */
+        20.0% { height: 121em; width: 239.8em; }  /* 770 ms */
+        21.558% { height: 119em; width: 240.96em; }  /* 830 ms */
+        25.195% { height: 119em; width: 240.96em; }  /* 970 ms */
+        26.753% { height: 121em; width: 239.8em; }  /* 1030 ms */
+        30.39% { height: 121em; width: 239.8em; }  /* 1170 ms */
+        33.766% { height: 123em; width: 238.64em; }  /* 1300 ms */
+        37.143% { height: 127em; width: 236.32em; }  /* 1430 ms */
+        38.961% { height: 127em; width: 236.32em; }  /* 1500 ms */
+        40.779% { height: 129em; width: 235.16em; }  /* 1570 ms */
+        44.156% { height: 131em; width: 234em; }  /* 1700 ms */
+        52.727% { height: 131em; width: 234em; }  /* 2030 ms */
+        56.364% { height: 129em; width: 235.16em; }  /* 2170 ms */
+        57.922% { height: 127em; width: 236.32em; }  /* 2230 ms */
+        59.74% { height: 127em; width: 236.32em; }  /* 2300 ms */
+        63.117% { height: 123em; width: 238.64em; }  /* 2430 ms */
+        66.753% { height: 121em; width: 239.8em; }  /* 2570 ms */
+        68.312% { height: 121em; width: 239.8em; }  /* 2630 ms */
+        70.13% { height: 120em; width: 240.38em; }  /* 2700 ms */
+        71.948% { height: 120em; width: 240.38em; }  /* 2770 ms */
+        73.506% { height: 119em; width: 240.96em; }  /* 2830 ms */
+        76.104% { height: 119em; width: 240.96em; }  /* 2930 ms */
+        76.753% { height: 133em; width: 232.84em; }  /* 2955 ms */
+        77.922% { height: 133em; width: 232.84em; }  /* 3000 ms */
+        78.442% { height: 137em; width: 230.52em; }  /* 3020 ms */
+        80.0% { height: 137em; width: 230.52em; }  /* 3080 ms */
+        80.649% { height: 133em; width: 232.84em; }  /* 3105 ms */
+        82.208% { height: 133em; width: 232.84em; }  /* 3165 ms */
+        82.857% { height: 131em; width: 234em; }  /* 3190 ms */
+        100.0% { height: 131em; width: 234em; }  /* 3850 ms */
+      }
+
+      /* Корпус сжимается/вытягивается синхронно с головой */
+      @keyframes body-squash {
+        0.0% { transform: scaleY(1.0000); }  /* 0 ms */
+        2.597% { transform: scaleY(1.0000); }  /* 100 ms */
+        4.416% { transform: scaleY(0.9959); }  /* 170 ms */
+        5.974% { transform: scaleY(0.9918); }  /* 230 ms */
+        7.792% { transform: scaleY(0.9836); }  /* 300 ms */
+        9.61% { transform: scaleY(0.9836); }  /* 370 ms */
+        12.987% { transform: scaleY(0.9673); }  /* 500 ms */
+        16.364% { transform: scaleY(0.9591); }  /* 630 ms */
+        20.0% { transform: scaleY(0.9591); }  /* 770 ms */
+        21.558% { transform: scaleY(0.9509); }  /* 830 ms */
+        25.195% { transform: scaleY(0.9509); }  /* 970 ms */
+        26.753% { transform: scaleY(0.9591); }  /* 1030 ms */
+        30.39% { transform: scaleY(0.9591); }  /* 1170 ms */
+        33.766% { transform: scaleY(0.9673); }  /* 1300 ms */
+        37.143% { transform: scaleY(0.9836); }  /* 1430 ms */
+        38.961% { transform: scaleY(0.9836); }  /* 1500 ms */
+        40.779% { transform: scaleY(0.9918); }  /* 1570 ms */
+        44.156% { transform: scaleY(1.0000); }  /* 1700 ms */
+        52.727% { transform: scaleY(1.0000); }  /* 2030 ms */
+        56.364% { transform: scaleY(0.9918); }  /* 2170 ms */
+        57.922% { transform: scaleY(0.9836); }  /* 2230 ms */
+        59.74% { transform: scaleY(0.9836); }  /* 2300 ms */
+        63.117% { transform: scaleY(0.9673); }  /* 2430 ms */
+        66.753% { transform: scaleY(0.9591); }  /* 2570 ms */
+        68.312% { transform: scaleY(0.9591); }  /* 2630 ms */
+        70.13% { transform: scaleY(0.9550); }  /* 2700 ms */
+        71.948% { transform: scaleY(0.9550); }  /* 2770 ms */
+        73.506% { transform: scaleY(0.9509); }  /* 2830 ms */
+        76.104% { transform: scaleY(0.9509); }  /* 2930 ms */
+        76.753% { transform: scaleY(1.0082); }  /* 2955 ms */
+        77.922% { transform: scaleY(1.0082); }  /* 3000 ms */
+        78.442% { transform: scaleY(1.0246); }  /* 3020 ms */
+        80.0% { transform: scaleY(1.0246); }  /* 3080 ms */
+        80.649% { transform: scaleY(1.0082); }  /* 3105 ms */
+        82.208% { transform: scaleY(1.0082); }  /* 3165 ms */
+        82.857% { transform: scaleY(1.0000); }  /* 3190 ms */
+        100.0% { transform: scaleY(1.0000); }  /* 3850 ms */
+      }
+
+      /* Вертикальное смещение морды относительно макушки головы */
+      @keyframes muzzle-lift {
+        0.0% { top: 39em; }  /* 0 ms */
+        2.597% { top: 40em; }  /* 100 ms */
+        11.169% { top: 39em; }  /* 430 ms */
+        16.364% { top: 45em; }  /* 630 ms */
+        20.0% { top: 46em; }  /* 770 ms */
+        21.558% { top: 45em; }  /* 830 ms */
+        23.377% { top: 46em; }  /* 900 ms */
+        25.195% { top: 45em; }  /* 970 ms */
+        26.753% { top: 46em; }  /* 1030 ms */
+        30.39% { top: 45em; }  /* 1170 ms */
+        35.584% { top: 39em; }  /* 1370 ms */
+        37.143% { top: 38em; }  /* 1430 ms */
+        38.961% { top: 38em; }  /* 1500 ms */
+        40.779% { top: 37em; }  /* 1570 ms */
+        42.338% { top: 35em; }  /* 1630 ms */
+        44.156% { top: 35em; }  /* 1700 ms */
+        47.532% { top: 33em; }  /* 1830 ms */
+        49.351% { top: 34em; }  /* 1900 ms */
+        51.169% { top: 34em; }  /* 1970 ms */
+        52.727% { top: 35em; }  /* 2030 ms */
+        54.545% { top: 35em; }  /* 2100 ms */
+        57.922% { top: 38em; }  /* 2230 ms */
+        59.74% { top: 38em; }  /* 2300 ms */
+        61.558% { top: 39em; }  /* 2370 ms */
+        66.753% { top: 45em; }  /* 2570 ms */
+        68.312% { top: 46em; }  /* 2630 ms */
+        76.104% { top: 46em; }  /* 2930 ms */
+        76.753% { top: 41em; }  /* 2955 ms */
+        77.922% { top: 41em; }  /* 3000 ms */
+        78.442% { top: 39em; }  /* 3020 ms */
+        80.0% { top: 39em; }  /* 3080 ms */
+        80.649% { top: 40em; }  /* 3105 ms */
+        82.208% { top: 40em; }  /* 3165 ms */
+        82.857% { top: 39em; }  /* 3190 ms */
+        100.0% { top: 39em; }  /* 3850 ms */
+      }
+
+      /* Левая/правая щёки: круг -> половинки ОДНОГО скруглённого прямоугольника
+         (радиусы внутренних углов уходят в 0, ширина растёт, высота падает) */
+      @keyframes cheek-left {
+        0.0% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 0 ms */
+        12.987% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 500 ms */
+        14.805% { width: 48.98em; height: 42.04em; border-radius: 21.02em 15.41em 15.41em 21.02em; }  /* 570 ms */
+        16.364% { width: 51.02em; height: 37.96em; border-radius: 18.98em 7.59em 7.59em 18.98em; }  /* 630 ms */
+        23.377% { width: 53em; height: 34em; border-radius: 17em 0em 0em 17em; }  /* 900 ms */
+        30.39% { width: 51.02em; height: 37.96em; border-radius: 18.98em 7.59em 7.59em 18.98em; }  /* 1170 ms */
+        31.948% { width: 48.98em; height: 42.04em; border-radius: 21.02em 15.41em 15.41em 21.02em; }  /* 1230 ms */
+        33.766% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 1300 ms */
+        63.117% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 2430 ms */
+        66.753% { width: 51.02em; height: 37.96em; border-radius: 18.98em 7.59em 7.59em 18.98em; }  /* 2570 ms */
+        68.312% { width: 51.98em; height: 36.04em; border-radius: 18.02em 3.91em 3.91em 18.02em; }  /* 2630 ms */
+        70.13% { width: 52.52em; height: 34.96em; border-radius: 17.48em 1.84em 1.84em 17.48em; }  /* 2700 ms */
+        73.506% { width: 53em; height: 34em; border-radius: 17em 0em 0em 17em; }  /* 2830 ms */
+        76.104% { width: 53em; height: 34em; border-radius: 17em 0em 0em 17em; }  /* 2930 ms */
+        76.753% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 2955 ms */
+        100.0% { width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 3850 ms */
+      }
+
+      @keyframes cheek-right {
+        0.0% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 0 ms */
+        12.987% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 500 ms */
+        14.805% { left: 48.98em; width: 48.98em; height: 42.04em; border-radius: 15.41em 21.02em 21.02em 15.41em; }  /* 570 ms */
+        16.364% { left: 51.02em; width: 51.02em; height: 37.96em; border-radius: 7.59em 18.98em 18.98em 7.59em; }  /* 630 ms */
+        23.377% { left: 53em; width: 53em; height: 34em; border-radius: 0em 17em 17em 0em; }  /* 900 ms */
+        30.39% { left: 51.02em; width: 51.02em; height: 37.96em; border-radius: 7.59em 18.98em 18.98em 7.59em; }  /* 1170 ms */
+        31.948% { left: 48.98em; width: 48.98em; height: 42.04em; border-radius: 15.41em 21.02em 21.02em 15.41em; }  /* 1230 ms */
+        33.766% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 1300 ms */
+        63.117% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 2430 ms */
+        66.753% { left: 51.02em; width: 51.02em; height: 37.96em; border-radius: 7.59em 18.98em 18.98em 7.59em; }  /* 2570 ms */
+        68.312% { left: 51.98em; width: 51.98em; height: 36.04em; border-radius: 3.91em 18.02em 18.02em 3.91em; }  /* 2630 ms */
+        70.13% { left: 52.52em; width: 52.52em; height: 34.96em; border-radius: 1.84em 17.48em 17.48em 1.84em; }  /* 2700 ms */
+        73.506% { left: 53em; width: 53em; height: 34em; border-radius: 0em 17em 17em 0em; }  /* 2830 ms */
+        76.104% { left: 53em; width: 53em; height: 34em; border-radius: 0em 17em 17em 0em; }  /* 2930 ms */
+        76.753% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 2955 ms */
+        100.0% { left: 47em; width: 47em; height: 46em; border-radius: 23em 23em 23em 23em; }  /* 3850 ms */
+      }
+
+      @keyframes nose-morph {
+        0.0% { height: 17em; }  /* 0 ms */
+        12.987% { height: 17em; }  /* 500 ms */
+        14.805% { height: 16.34em; }  /* 570 ms */
+        16.364% { height: 15.66em; }  /* 630 ms */
+        23.377% { height: 15em; }  /* 900 ms */
+        30.39% { height: 15.66em; }  /* 1170 ms */
+        31.948% { height: 16.34em; }  /* 1230 ms */
+        33.766% { height: 17em; }  /* 1300 ms */
+        63.117% { height: 17em; }  /* 2430 ms */
+        66.753% { height: 15.66em; }  /* 2570 ms */
+        68.312% { height: 15.34em; }  /* 2630 ms */
+        70.13% { height: 15.16em; }  /* 2700 ms */
+        73.506% { height: 15em; }  /* 2830 ms */
+        76.104% { height: 15em; }  /* 2930 ms */
+        76.753% { height: 17em; }  /* 2955 ms */
+        100.0% { height: 17em; }  /* 3850 ms */
+      }
+
+      /* Глаза: сужаются перед приседом, на 3455 ms (видео) резко открываются */
+      @keyframes eye-shape {
+        0.0% { top: 12em; height: 17em; }  /* 0 ms */
+        0.779% { top: 12em; height: 17em; }  /* 30 ms */
+        2.597% { top: 14em; height: 17em; }  /* 100 ms */
+        4.416% { top: 14em; height: 15em; }  /* 170 ms */
+        7.792% { top: 16em; height: 9em; }  /* 300 ms */
+        12.208% { top: 16em; height: 6em; }  /* 470 ms */
+        76.104% { top: 16em; height: 6em; }  /* 2930 ms */
+        76.623% { top: 14em; height: 17em; }  /* 2950 ms */
+        77.922% { top: 14em; height: 17em; }  /* 3000 ms */
+        78.442% { top: 12em; height: 17em; }  /* 3020 ms */
+        80.0% { top: 12em; height: 17em; }  /* 3080 ms */
+        80.649% { top: 13em; height: 17em; }  /* 3105 ms */
+        82.208% { top: 13em; height: 17em; }  /* 3165 ms */
+        82.857% { top: 12em; height: 17em; }  /* 3190 ms */
+        100.0% { top: 12em; height: 17em; }  /* 3850 ms */
+      }
+
+      @keyframes eye-visible {
+        0.0% { opacity: 1; }  /* 0 ms */
+        12.208% { opacity: 1; }  /* 470 ms */
+        12.987% { opacity: 0; }  /* 500 ms */
+        76.364% { opacity: 0; }  /* 2940 ms */
+        76.753% { opacity: 1; }  /* 2955 ms */
+        84.805% { opacity: 1; }  /* 3265 ms */
+        85.065% { opacity: 0; }  /* 3275 ms */
+        86.494% { opacity: 0; }  /* 3330 ms */
+        86.753% { opacity: 1; }  /* 3340 ms */
+        100.0% { opacity: 1; }  /* 3850 ms */
+      }
+
+      /* Закрытые глаза ^ ^ */
+      @keyframes arc-lift {
+        0.0% { top: 17em; }  /* 0 ms */
+        12.987% { top: 17em; }  /* 500 ms */
+        16.364% { top: 21em; }  /* 630 ms */
+        20.0% { top: 22em; }  /* 770 ms */
+        21.558% { top: 21em; }  /* 830 ms */
+        23.377% { top: 22em; }  /* 900 ms */
+        25.195% { top: 21em; }  /* 970 ms */
+        26.753% { top: 22em; }  /* 1030 ms */
+        30.39% { top: 21em; }  /* 1170 ms */
+        31.948% { top: 19em; }  /* 1230 ms */
+        33.766% { top: 18em; }  /* 1300 ms */
+        37.143% { top: 14em; }  /* 1430 ms */
+        38.961% { top: 14em; }  /* 1500 ms */
+        45.974% { top: 10em; }  /* 1770 ms */
+        51.169% { top: 10em; }  /* 1970 ms */
+        57.922% { top: 14em; }  /* 2230 ms */
+        59.74% { top: 14em; }  /* 2300 ms */
+        66.753% { top: 21em; }  /* 2570 ms */
+        68.312% { top: 22em; }  /* 2630 ms */
+        76.104% { top: 22em; }  /* 2930 ms */
+        76.623% { top: 16em; }  /* 2950 ms */
+        100.0% { top: 16em; }  /* 3850 ms */
+      }
+
+      @keyframes arc-visible {
+        0.0% { opacity: 0; }  /* 0 ms */
+        12.208% { opacity: 0; }  /* 470 ms */
+        12.987% { opacity: 1; }  /* 500 ms */
+        76.364% { opacity: 1; }  /* 2940 ms */
+        76.753% { opacity: 0; }  /* 2955 ms */
+        84.805% { opacity: 0; }  /* 3265 ms */
+        85.065% { opacity: 1; }  /* 3275 ms */
+        86.494% { opacity: 1; }  /* 3330 ms */
+        86.753% { opacity: 0; }  /* 3340 ms */
+        100.0% { opacity: 0; }  /* 3850 ms */
+      }
+
+      /* Тёмная точка внутри прямоугольника (две проходки за цикл) */
+      @keyframes dot-move {
+        0.0% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 0 ms */
+        12.987% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 500 ms */
+        14.805% { left: 142em; top: 66.5em; width: 10em; height: 10em; }  /* 570 ms */
+        16.364% { left: 153em; top: 61.5em; width: 13em; height: 13em; }  /* 630 ms */
+        20.0% { left: 160.5em; top: 58.5em; width: 15em; height: 15em; }  /* 770 ms */
+        21.558% { left: 164.5em; top: 54.5em; width: 16em; height: 16em; }  /* 830 ms */
+        23.377% { left: 166.5em; top: 54.5em; width: 16em; height: 16em; }  /* 900 ms */
+        25.195% { left: 164.5em; top: 54.5em; width: 16em; height: 16em; }  /* 970 ms */
+        26.753% { left: 160.5em; top: 58.5em; width: 15em; height: 15em; }  /* 1030 ms */
+        30.39% { left: 153em; top: 61.5em; width: 13em; height: 13em; }  /* 1170 ms */
+        31.948% { left: 142em; top: 66.5em; width: 10em; height: 10em; }  /* 1230 ms */
+        33.766% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 1300 ms */
+        63.117% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 2430 ms */
+        64.935% { left: 142em; top: 66.5em; width: 10em; height: 10em; }  /* 2500 ms */
+        66.753% { left: 153em; top: 61.5em; width: 13em; height: 13em; }  /* 2570 ms */
+        68.312% { left: 160.5em; top: 58.5em; width: 15em; height: 15em; }  /* 2630 ms */
+        70.13% { left: 164.5em; top: 55.5em; width: 16em; height: 16em; }  /* 2700 ms */
+        71.948% { left: 164.5em; top: 55.5em; width: 16em; height: 16em; }  /* 2770 ms */
+        73.506% { left: 166.5em; top: 54.5em; width: 16em; height: 16em; }  /* 2830 ms */
+        76.104% { left: 166.5em; top: 54.5em; width: 16em; height: 16em; }  /* 2930 ms */
+        76.623% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 2950 ms */
+        100.0% { left: 128.5em; top: 71.5em; width: 8em; height: 8em; }  /* 3850 ms */
+      }
+
+      @keyframes dot-visible {
+        0.0% { opacity: 0; }  /* 0 ms */
+        12.727% { opacity: 0; }  /* 490 ms */
+        12.987% { opacity: 1; }  /* 500 ms */
+        33.766% { opacity: 1; }  /* 1300 ms */
+        34.026% { opacity: 0; }  /* 1310 ms */
+        62.857% { opacity: 0; }  /* 2420 ms */
+        63.117% { opacity: 1; }  /* 2430 ms */
+        76.104% { opacity: 1; }  /* 2930 ms */
+        76.364% { opacity: 0; }  /* 2940 ms */
+        100.0% { opacity: 0; }  /* 3850 ms */
+      }
+
+      /* Зевок: рот раскрывается под левой щекой */
+      @keyframes mouth-open {
+        0.0% { width: 46em; height: 35em; }  /* 0 ms */
+        35.584% { width: 46em; height: 35em; }  /* 1370 ms */
+        37.143% { width: 38em; height: 39em; }  /* 1430 ms */
+        38.961% { width: 38em; height: 39em; }  /* 1500 ms */
+        42.338% { width: 28em; height: 44em; }  /* 1630 ms */
+        44.156% { width: 25em; height: 47em; }  /* 1700 ms */
+        47.532% { width: 22em; height: 47em; }  /* 1830 ms */
+        49.351% { width: 23em; height: 47em; }  /* 1900 ms */
+        51.169% { width: 23em; height: 47em; }  /* 1970 ms */
+        52.727% { width: 25em; height: 47em; }  /* 2030 ms */
+        54.545% { width: 28em; height: 44em; }  /* 2100 ms */
+        56.364% { width: 33em; height: 42em; }  /* 2170 ms */
+        57.922% { width: 38em; height: 39em; }  /* 2230 ms */
+        59.74% { width: 38em; height: 39em; }  /* 2300 ms */
+        61.558% { width: 46em; height: 35em; }  /* 2370 ms */
+        100.0% { width: 46em; height: 35em; }  /* 3850 ms */
+      }
+
+      @keyframes mouth-visible {
+        0.0% { opacity: 0; }  /* 0 ms */
+        35.065% { opacity: 0; }  /* 1350 ms */
+        35.325% { opacity: 1; }  /* 1360 ms */
+        61.558% { opacity: 1; }  /* 2370 ms */
+        61.818% { opacity: 0; }  /* 2380 ms */
+        100.0% { opacity: 0; }  /* 3850 ms */
+      }
+
+      /* Покачивание задней лапки во время зевка */
+      @keyframes foot-wiggle {
+        0.0% { transform: translateX(0em) scaleX(1); }  /* 0 ms */
+        35.584% { transform: translateX(0em) scaleX(1); }  /* 1370 ms */
+        36.364% { transform: translateX(10em) scaleX(0.91); }  /* 1400 ms */
+        38.961% { transform: translateX(10.5em) scaleX(0.91); }  /* 1500 ms */
+        39.74% { transform: translateX(14.5em) scaleX(0.87); }  /* 1530 ms */
+        40.779% { transform: translateX(14.5em) scaleX(0.87); }  /* 1570 ms */
+        41.558% { transform: translateX(-2.5em) scaleX(0.87); }  /* 1600 ms */
+        42.338% { transform: translateX(-2.5em) scaleX(0.87); }  /* 1630 ms */
+        43.377% { transform: translateX(-14em) scaleX(1.07); }  /* 1670 ms */
+        44.935% { transform: translateX(-14em) scaleX(1.07); }  /* 1730 ms */
+        45.974% { transform: translateX(3em) scaleX(1.11); }  /* 1770 ms */
+        46.753% { transform: translateX(3em) scaleX(1.11); }  /* 1800 ms */
+        47.532% { transform: translateX(13.5em) scaleX(0.91); }  /* 1830 ms */
+        48.571% { transform: translateX(13.5em) scaleX(0.91); }  /* 1870 ms */
+        49.351% { transform: translateX(-2.5em) scaleX(0.87); }  /* 1900 ms */
+        51.169% { transform: translateX(-2.5em) scaleX(0.87); }  /* 1970 ms */
+        51.948% { transform: translateX(-11.5em) scaleX(0.96); }  /* 2000 ms */
+        52.727% { transform: translateX(-11.5em) scaleX(0.96); }  /* 2030 ms */
+        53.766% { transform: translateX(-2.5em) scaleX(1); }  /* 2070 ms */
+        55.325% { transform: translateX(-2.5em) scaleX(1); }  /* 2130 ms */
+        56.364% { transform: translateX(0em) scaleX(1); }  /* 2170 ms */
+        100.0% { transform: translateX(0em) scaleX(1); }  /* 3850 ms */
+      }
+    </style>
+  </head>
+  <body>
+    <main class="scene" role="img" aria-label="Зацикленная CSS-анимация лежащего кота">
+      <div class="tail"></div>
+      <div class="body"></div>
+
+      <div class="foot up"></div>
+      <div class="foot low"></div>
+
+      <div class="head">
+        <div class="ear l"></div>
+        <div class="ear r"></div>
+
+        <div class="eye l"></div>
+        <div class="eye r"></div>
+        <div class="arc l"></div>
+        <div class="arc r"></div>
+
+        <div class="mouth"></div>
+
+        <div class="muzzle">
+          <div class="cheek l"></div>
+          <div class="cheek r"></div>
+          <div class="nose"></div>
+        </div>
+
+        <div class="dot"></div>
+      </div>
+    </main>
+  </body>
+</html>
